@@ -14,6 +14,7 @@ import {db} from './db.js';
 
 const distDir = resolve(fileURLToPath(new URL('../dist', import.meta.url)));
 const port = Number(process.env.PORT) || 5191;
+const MAX_BOOKING_BODY_BYTES = 64 * 1024;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -106,7 +107,21 @@ createServer(async (request, response) => {
 
   if (request.method === 'POST' && url.pathname === '/api/bookings') {
     let raw = '';
-    for await (const chunk of request) raw += chunk;
+    let bodySize = 0;
+    let tooLarge = false;
+    for await (const chunk of request) {
+      if (tooLarge) continue;
+      bodySize += chunk.length;
+      if (bodySize > MAX_BOOKING_BODY_BYTES) {
+        tooLarge = true;
+        raw = '';
+        continue;
+      }
+      raw += chunk;
+    }
+    if (tooLarge) {
+      return send(response, 413, {error: 'Dữ liệu gửi lên quá lớn'});
+    }
     let body;
     try {
       body = JSON.parse(raw) || {};
