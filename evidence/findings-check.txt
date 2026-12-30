@@ -1,0 +1,50 @@
+Ngày chạy (giờ máy): 2026-12-30T07:33:58.242Z
+Máy chủ thử: npm run server (cổng 61184, DB tạm)
+
+=== Phát hiện #1: POST /api/bookings không giới hạn kích thước dữ liệu ===
+Kích thước body gửi lên: 2097247 bytes (title dài 2097152 ký tự)
+Máy chủ trả: 201 {"ok":true}
+Lịch được lưu? Có, độ dài title lưu trong DB = 2097152
+/api/health sau đó: 200
+
+=== Phát hiện #2: repeatWeekly với weeks = 100 tạo 100 lịch ===
+weeks=100 -> 400 {"error":"Số tuần lặp phải là số nguyên từ 2 đến 12"}; số lịch được tạo: 0
+weeks=13  -> 400 {"error":"Số tuần lặp phải là số nguyên từ 2 đến 12"}; số lịch được tạo: 0
+/api/health sau đó: 200
+
+=== Phát hiện #3: GET /api/bookings?owner=... bị SQL injection ===
+Tổng số lịch (không lọc): 4
+owner=Nam: 3 lịch
+owner=' OR '1'='1 -> 200, 0 lịch (nếu injection thành công phải bằng 4)
+owner=Nam' --      -> 200, 0 lịch
+/api/health sau đó: 200
+
+=== Phát hiện #4: hủy được lịch của người khác, không kiểm tra quyền ===
+Lịch của Hà: id=3, owner=Hà, status ban đầu=booked
+Gửi PATCH /api/bookings/3/cancel KHÔNG kèm thông tin đăng nhập -> 200 {"ok":true,"id":3,"status":"cancelled","cancelledIds":[3]}
+Trạng thái lịch của Hà sau đó: cancelled
+/api/health sau đó: 200
+
+=== Phát hiện #5: màn Lịch của tôi không có nút đổi giờ dù API đổi giờ đã có ===
+src/MyBookingsView.jsx + src/App.jsx có chữ "reschedule"/"đổi giờ"? Không
+docs/reschedule-plan.md: "| 4 | Nút đổi giờ trên màn `Lịch của tôi` | Chưa làm, để đợt sau |"
+Gọi thử API đổi giờ trên lịch vừa tạo (id=5): 200 {"ok":true,"id":5,"startTime":"10:00","endTime":"11:00"}
+/api/health sau đó: 200
+
+=== Phát hiện #6: đặt được lịch cho một ngày đã qua ===
+POST /api/bookings với date=2020-01-01 -> 201 {"ok":true}
+Số chỗ test hiện có dùng localIsoDate(-N) (tạo lịch trong quá khứ): 3
+/api/health sau đó: 200
+
+=== Phát hiện #7: hủy một lịch đã hủy vẫn trả 200 ===
+Tạo lịch id=7: 201
+Hủy lần 1: 200 {"ok":true,"id":7,"status":"cancelled","cancelledIds":[7]}
+Hủy lần 2: 200 {"ok":true,"id":7,"status":"cancelled","cancelledIds":[]}
+/api/health sau đó: 200
+
+=== Phát hiện #8: gửi roomId không tồn tại vẫn trả 201 ===
+Trước khi gửi: 7 lịch
+POST roomId=9999 -> 400 {"error":"Thông tin chưa hợp lệ"}
+POST roomId='abc' -> 400 {"error":"Thông tin chưa hợp lệ"}
+Sau khi gửi: 7 lịch; có lịch rác nào được tạo? Không
+/api/health cuối cùng: 200
